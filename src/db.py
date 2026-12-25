@@ -77,6 +77,22 @@ def list_services() -> list[dict[str, Any]]:
 
 # ── Persistent Live Tender Inbox ─────────────────────────────────────────────
 
+def compute_tender_lifecycle(deadline_str: str) -> str:
+    """Determine if a tender is ACTIVE or EXPIRED_ARCHIVED based on its due date."""
+    s = (deadline_str or "").strip()
+    if not s or len(s) < 8:
+        return "ACTIVE"
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+        try:
+            due = datetime.strptime(s[:10], fmt).date()
+            if due < datetime.utcnow().date():
+                return "EXPIRED_ARCHIVED"
+            return "ACTIVE"
+        except ValueError:
+            continue
+    return "ACTIVE"
+
+
 def upsert_tender_feed(tender: dict[str, Any]) -> tuple[str, bool]:
     """
     Insert or update a discovered tender in the persistent Tender Inbox.
@@ -113,14 +129,17 @@ def upsert_tender_feed(tender: dict[str, Any]) -> tuple[str, bool]:
         elif corrigendum_note:
             corrigendum_detected = True
 
+        deadline_val = str(tender.get("deadline") or "")
+        lifecycle = str(tender.get("lifecycle_status") or compute_tender_lifecycle(deadline_val))
+
         _q(
             conn,
             """
             INSERT INTO tender_feed (
                 tender_id, ref_no, title, authority, portal, url,
                 local_file_path, deadline, relevance_score, pqr_summary,
-                corrigendum_note, source_type, content_hash, discovered_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                corrigendum_note, source_type, lifecycle_status, content_hash, discovered_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(tender_id) DO UPDATE SET
                 title = excluded.title,
                 authority = COALESCE(NULLIF(excluded.authority, ''), tender_feed.authority),
@@ -131,6 +150,7 @@ def upsert_tender_feed(tender: dict[str, Any]) -> tuple[str, bool]:
                     ELSE tender_feed.relevance_score END,
                 pqr_summary = COALESCE(NULLIF(excluded.pqr_summary, ''), tender_feed.pqr_summary),
                 corrigendum_note = COALESCE(NULLIF(excluded.corrigendum_note, ''), tender_feed.corrigendum_note),
+                lifecycle_status = excluded.lifecycle_status,
                 content_hash = excluded.content_hash
             """,
             (
@@ -141,11 +161,12 @@ def upsert_tender_feed(tender: dict[str, Any]) -> tuple[str, bool]:
                 str(tender.get("portal") or "web"),
                 url,
                 str(local_path or ""),
-                str(tender.get("deadline") or ""),
+                deadline_val,
                 int(tender.get("score") or tender.get("relevance_score") or 0),
                 str(tender.get("pqr_summary") or ""),
                 corrigendum_note,
                 str(tender.get("source_type") or "PORTAL"),
+                lifecycle,
                 content_hash,
                 datetime.utcnow().isoformat(),
             ),
@@ -156,22 +177,101 @@ def upsert_tender_feed(tender: dict[str, Any]) -> tuple[str, bool]:
         conn.close()
 
 
-def list_tender_feed(limit: int = 30, portal: Optional[str] = None) -> list[dict[str, Any]]:
+def reverify_tender_lifecycles() -> int:
+    """Re-evaluate all tenders in tender_feed and archive any whose due date has expired."""
+    init_db()
+    conn = get_connection()
+    archived_count = 0
+    try:
+        rows = _q(conn, "SELECT tender_id, deadline, lifecycle_status FROM tender_feed").fetchall()
+        for r in rows:
+            d = _row_to_dict(r)
+            computed = compute_tender_lifecycle(str(d.get("deadline") or ""))
+            if computed == "EXPIRED_ARCHIVED" and d.get("lifecycle_status") != "EXPIRED_ARCHIVED":
+                _q(
+                    conn,
+                    "UPDATE tender_feed SET lifecycle_status = 'EXPIRED_ARCHIVED' WHERE tender_id = ?",
+                    (d["tender_id"],),
+                )
+                archived_count += 1
+        if archived_count:
+            conn.commit()
+        return archived_count
+    finally:
+        conn.close()
+
+
+def list_tender_feed(
+    limit: int = 30, portal: Optional[str] = None, active_only: bool = True
+) -> list[dict[str, Any]]:
+    init_db()
+    reverify_tender_lifecycles()
+    conn = get_connection()
+    try:
+        clauses = []
+        params: list[Any] = []
+        if active_only:
+            clauses.append("COALESCE(lifecycle_status, 'ACTIVE') = 'ACTIVE'")
+        if portal:
+            clauses.append("portal = ?")
+            params.append(portal)
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(limit)
+        rows = _q(
+            conn,
+            f"SELECT * FROM tender_feed {where_sql} ORDER BY relevance_score DESC, discovered_at DESC LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [_row_to_dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def record_rejected_tender(
+    portal: str, title: str, url: str, reason: str, score: int = 0
+) -> None:
+    """Audit log of excluded portal listings so coordinators can verify zero false negatives."""
+    if not title or len(title.strip()) < 6:
+        return
+    init_db()
+    raw_key = f"{portal}::{url or title[:80]}"
+    reject_id = "REJ_" + hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:12]
+    conn = get_connection()
+    try:
+        _q(
+            conn,
+            """
+            INSERT INTO rejected_tenders (
+                reject_id, portal, title, url, rejection_reason, relevance_score, rejected_at
+            ) VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(reject_id) DO UPDATE SET
+                rejection_reason = excluded.rejection_reason,
+                rejected_at = excluded.rejected_at
+            """,
+            (
+                reject_id,
+                portal,
+                title.strip()[:180],
+                url.strip()[:250],
+                reason[:180],
+                int(score),
+                datetime.utcnow().isoformat(),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_rejected_tenders(limit: int = 30) -> list[dict[str, Any]]:
     init_db()
     conn = get_connection()
     try:
-        if portal:
-            rows = _q(
-                conn,
-                "SELECT * FROM tender_feed WHERE portal = ? ORDER BY relevance_score DESC, discovered_at DESC LIMIT ?",
-                (portal, limit),
-            ).fetchall()
-        else:
-            rows = _q(
-                conn,
-                "SELECT * FROM tender_feed ORDER BY relevance_score DESC, discovered_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+        rows = _q(
+            conn,
+            "SELECT * FROM rejected_tenders ORDER BY rejected_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
         return [_row_to_dict(r) for r in rows]
     finally:
         conn.close()

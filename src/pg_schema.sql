@@ -50,8 +50,19 @@ CREATE TABLE IF NOT EXISTS tender_feed (
     pqr_summary         TEXT DEFAULT '',
     corrigendum_note    TEXT DEFAULT '',
     source_type         TEXT DEFAULT 'PORTAL',
+    lifecycle_status    TEXT DEFAULT 'ACTIVE',
     content_hash        TEXT DEFAULT '',
     discovered_at       TEXT DEFAULT (NOW() AT TIME ZONE 'UTC')::TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rejected_tenders (
+    reject_id           TEXT PRIMARY KEY,
+    portal              TEXT NOT NULL,
+    title               TEXT NOT NULL,
+    url                 TEXT DEFAULT '',
+    rejection_reason    TEXT NOT NULL,
+    relevance_score     INTEGER DEFAULT 0,
+    rejected_at         TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS bid_jobs (

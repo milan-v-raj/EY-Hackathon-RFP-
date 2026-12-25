@@ -125,6 +125,7 @@ def generate_excel_bid_package(job: dict[str, Any]) -> Path:
         "COMPLIANT": wb.add_format({"border": 1, "bold": True, "bg_color": "#DCFCE7", "font_color": "#166534"}),
         "SUPERIOR": wb.add_format({"border": 1, "bold": True, "bg_color": "#DBEAFE", "font_color": "#1E40AF"}),
         "MINOR_DEVIATION": wb.add_format({"border": 1, "bold": True, "bg_color": "#FEF3C7", "font_color": "#92400E"}),
+        "UNVERIFIED_IN_DATASHEET": wb.add_format({"border": 1, "bold": True, "bg_color": "#F3E8FF", "font_color": "#6B21A8"}),
         "HARD_DEVIATION": wb.add_format({"border": 1, "bold": True, "bg_color": "#FEE2E2", "font_color": "#991B1B"}),
     }
 

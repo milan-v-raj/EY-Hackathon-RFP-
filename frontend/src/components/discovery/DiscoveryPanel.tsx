@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import { useJobStore } from '../../store/jobStore'
-import type { AcquisitionMode, JobHistoryItem, TenderInboxItem } from '../../api/types'
+import type {
+  AcquisitionMode,
+  BoqVerification,
+  ExcludedBoqRow,
+  JobHistoryItem,
+  TenderInboxItem,
+} from '../../api/types'
 
 const PORTALS = [
   { id: 'rites', label: 'RITES Limited' },
@@ -18,6 +24,9 @@ interface BoqPreviewItem {
   quantity: number | null
   unit?: string
   citation?: string
+  grounding_score?: number
+  verbatim_verified?: boolean
+  pass_agreement?: string
 }
 
 function RfpSummaryCard({
@@ -29,7 +38,10 @@ function RfpSummaryCard({
 }) {
   const candidates = useJobStore((s) => s.candidates)
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null)
+  const [showExcluded, setShowExcluded] = useState(false)
   const boqItems = (rfpData.boq_items as BoqPreviewItem[] | undefined) ?? []
+  const boqVerification = (rfpData.boq_verification as BoqVerification | undefined) ?? null
+  const excludedRows = (rfpData.excluded_rows as ExcludedBoqRow[] | undefined) ?? []
   const pqrSummary = (rfpData.pqr_summary as string | undefined) || ''
   const corrigendum = (rfpData.corrigendum_notes as string | undefined) || ''
   const ocrWarning = (rfpData.ocr_warning as string | undefined) || ''
@@ -90,6 +102,54 @@ function RfpSummaryCard({
         </div>
       )}
 
+      {boqVerification && (
+        <div style={{
+          background: boqVerification.verdict === 'VERIFIED' ? '#052e16' : boqVerification.verdict === 'WARNINGS_DETECTED' ? '#422006' : '#450a0a',
+          border: `1px solid ${boqVerification.verdict === 'VERIFIED' ? '#22c55e66' : boqVerification.verdict === 'WARNINGS_DETECTED' ? '#f59e0b66' : '#ef444466'}`,
+          borderRadius: 8,
+          padding: '10px 12px',
+          marginBottom: 12,
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+            <span style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: boqVerification.verdict === 'VERIFIED' ? '#4ade80' : boqVerification.verdict === 'WARNINGS_DETECTED' ? '#fde68a' : '#fca5a5',
+            }}>
+              BOQ Completeness & Grounding Certificate: {boqVerification.verdict}
+            </span>
+            <span style={{ fontSize: 11, fontFamily: 'monospace', color: '#cbd5e1' }}>
+              Coverage: {boqVerification.pages_read}/{boqVerification.pages_total} pages • {boqVerification.tables_parsed} table(s)
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11 }}>
+            <span style={{ background: '#0f172a', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 4, padding: '2px 7px' }}>
+              Sequence: <strong>{boqVerification.sequence_status}</strong>
+              {boqVerification.missing_line_numbers.length > 0 ? ` (missing ${boqVerification.missing_line_numbers.join(', ')})` : ''}
+            </span>
+            <span style={{ background: '#0f172a', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 4, padding: '2px 7px' }}>
+              Checksum: <strong>{boqVerification.checksum_status}</strong>
+              {boqVerification.stated_total_m != null
+                ? ` (${boqVerification.extracted_total_m.toLocaleString()} / ${boqVerification.stated_total_m.toLocaleString()} m)`
+                : ` (${boqVerification.extracted_total_m.toLocaleString()} m extracted)`}
+            </span>
+            <span style={{ background: '#0f172a', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 4, padding: '2px 7px' }}>
+              Ungrounded Items: <strong>{boqVerification.ungrounded_items_count}</strong>
+            </span>
+            <span style={{ background: '#0f172a', border: '1px solid #334155', color: '#cbd5e1', borderRadius: 4, padding: '2px 7px' }}>
+              Excluded Non-Cable Rows: <strong>{excludedRows.length || boqVerification.excluded_rows_count}</strong>
+            </span>
+          </div>
+          {boqVerification.warnings.length > 0 && (
+            <div style={{ marginTop: 6, fontSize: 11.5, color: '#fde68a' }}>
+              {boqVerification.warnings.map((w, wi) => (
+                <div key={wi}>• {w}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {boqItems.length > 0 ? (
         <div style={{ marginBottom: 12 }}>
           <p style={{ fontSize: 12, color: '#94a3b8', fontWeight: 600, marginBottom: 6 }}>
@@ -102,6 +162,7 @@ function RfpSummaryCard({
                   <th style={{ padding: '6px 10px' }}>Line</th>
                   <th style={{ padding: '6px 10px' }}>Specification</th>
                   <th style={{ padding: '6px 10px', textAlign: 'right' }}>Quantity</th>
+                  <th style={{ padding: '6px 10px' }}>Grounding Proof</th>
                   <th style={{ padding: '6px 10px' }}>Citation</th>
                 </tr>
               </thead>
@@ -114,6 +175,22 @@ function RfpSummaryCard({
                     <td style={{ padding: '6px 10px', color: '#e2e8f0' }}>{it.description}</td>
                     <td style={{ padding: '6px 10px', color: '#cbd5e1', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       {it.quantity != null ? `${it.quantity.toLocaleString()} ${it.unit ?? 'm'}` : 'Rate Contract'}
+                    </td>
+                    <td style={{ padding: '6px 10px', whiteSpace: 'nowrap' }}>
+                      {typeof it.grounding_score === 'number' ? (
+                        <span style={{
+                          fontSize: 10.5,
+                          fontFamily: 'monospace',
+                          padding: '2px 6px',
+                          borderRadius: 4,
+                          background: it.verbatim_verified ? '#052e16' : '#450a0a',
+                          color: it.verbatim_verified ? '#4ade80' : '#fca5a5',
+                        }}>
+                          {it.grounding_score}% {it.pass_agreement === 'DUAL_PASS_VERIFIED' ? '• DUAL' : '• VERBATIM'}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: 11, color: '#64748b' }}>—</span>
+                      )}
                     </td>
                     <td style={{ padding: '6px 10px', color: '#94a3b8', fontSize: 11, whiteSpace: 'nowrap' }}>
                       {it.citation ?? 'BOQ'}
@@ -132,6 +209,51 @@ function RfpSummaryCard({
             </p>
           </div>
         )
+      )}
+
+      {excludedRows.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            onClick={() => setShowExcluded((v) => !v)}
+            style={{
+              background: '#1e293b',
+              border: '1px solid #334155',
+              color: '#cbd5e1',
+              borderRadius: 6,
+              padding: '6px 12px',
+              fontSize: 11.5,
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
+          >
+            {showExcluded ? 'Hide ▲' : 'Inspect ▼'} Excluded Non-Cable Table Rows ({excludedRows.length})
+          </button>
+          {showExcluded && (
+            <div style={{ marginTop: 8, overflowX: 'auto', background: '#1e293b', borderRadius: 6, border: '1px solid #334155', maxHeight: 220, overflowY: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #334155', color: '#94a3b8', textAlign: 'left' }}>
+                    <th style={{ padding: '5px 8px' }}>Row</th>
+                    <th style={{ padding: '5px 8px' }}>Excluded Table Row Text</th>
+                    <th style={{ padding: '5px 8px' }}>Exclusion Reason</th>
+                    <th style={{ padding: '5px 8px' }}>Source</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {excludedRows.map((er, ei) => (
+                    <tr key={ei} style={{ borderBottom: '1px solid #0f172a' }}>
+                      <td style={{ padding: '5px 8px', fontFamily: 'monospace', color: '#94a3b8' }}>{er.line_no}</td>
+                      <td style={{ padding: '5px 8px', color: '#cbd5e1' }}>{er.description}</td>
+                      <td style={{ padding: '5px 8px', color: '#fbbf24' }}>{er.reason}</td>
+                      <td style={{ padding: '5px 8px', color: '#64748b', whiteSpace: 'nowrap' }}>{er.citation}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
 
       {candidates.length > 0 && (
@@ -215,6 +337,7 @@ export function DiscoveryPanel() {
   const [url, setUrl] = useState('')
   const [portals, setPortals] = useState(['rites', 'ireps', 'ntpc', 'gem'])
   const [inboxItems, setInboxItems] = useState<TenderInboxItem[]>([])
+  const [activeOnly, setActiveOnly] = useState(true)
   const [selectedTenderId, setSelectedTenderId] = useState<string>('')
   const [recentJobs, setRecentJobs] = useState<JobHistoryItem[]>([])
   const [loading, setLoading] = useState(false)
@@ -225,11 +348,15 @@ export function DiscoveryPanel() {
   const { rfpData, setJobState, setJobId, reset } = useJobStore()
 
   useEffect(() => {
-    api.getTenderInbox().then((res) => {
+    api.getTenderInbox(undefined, activeOnly).then((res) => {
       setInboxItems(res.items)
-      if (res.items.length > 0) setSelectedTenderId(res.items[0].tender_id)
+      if (res.items.length > 0) {
+        setSelectedTenderId((prev) => (res.items.some((x) => x.tender_id === prev) ? prev : res.items[0].tender_id))
+      }
     }).catch(() => {})
+  }, [activeOnly])
 
+  useEffect(() => {
     api.listJobs().then((res) => setRecentJobs(res.items.slice(0, 5))).catch(() => {})
   }, [])
 
@@ -404,10 +531,20 @@ export function DiscoveryPanel() {
       {/* Live Tender Inbox */}
       {mode === 'inbox' && (
         <div style={{ marginBottom: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 12, color: '#94a3b8' }}>
-              Pre-harvested & verified PSU / Utility cable tenders ({inboxItems.length} in database):
-            </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: '#94a3b8' }}>
+                Pre-harvested & verified PSU / Utility cable tenders ({inboxItems.length} shown):
+              </span>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: '#cbd5e1', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={activeOnly}
+                  onChange={(e) => setActiveOnly(e.target.checked)}
+                />
+                Active Tenders Only (hide expired)
+              </label>
+            </div>
             <button
               onClick={handleRefreshInbox}
               disabled={refreshingInbox}
@@ -448,6 +585,11 @@ export function DiscoveryPanel() {
                     {t.corrigendum_note && (
                       <span style={{ fontSize: 10, background: '#451a03', color: '#fbbf24', padding: '2px 6px', borderRadius: 4 }}>
                         CORRIGENDUM
+                      </span>
+                    )}
+                    {t.lifecycle_status === 'EXPIRED_ARCHIVED' && (
+                      <span style={{ fontSize: 10, background: '#450a0a', color: '#fca5a5', padding: '2px 6px', borderRadius: 4 }}>
+                        EXPIRED ARCHIVED
                       </span>
                     )}
                     <span style={{ fontSize: 11, color: '#94a3b8', marginLeft: 'auto' }}>

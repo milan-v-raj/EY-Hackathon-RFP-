@@ -120,7 +120,7 @@ INSTRUCTIONS:
         devs = []
         for idx, item in enumerate(selected_sku, 1):
             for row in item.get("compliance_matrix") or []:
-                if row.get("status") in ("MINOR_DEVIATION", "HARD_DEVIATION"):
+                if row.get("status") in ("MINOR_DEVIATION", "HARD_DEVIATION", "UNVERIFIED_IN_DATASHEET"):
                     devs.append(
                         f"- Line {item.get('line_no', idx)} ({row['parameter']}): "
                         f"Tender Required = {row['required']} | Offered = {row['offered']} [{row['status']}]"

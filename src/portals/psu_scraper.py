@@ -8,6 +8,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 from src.config import DOWNLOADS_PATH, PDFS_PATH
+from src.db import record_rejected_tender
 from src.portals.base import BasePortalScraper, ensure_win32_proactor_loop
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,8 @@ class RITESScraper(BasePortalScraper):
                             "portal": "rites",
                             "score": score + 2,
                         })
+                    elif len(row_text) >= 12:
+                        record_rejected_tender("rites", row_text, full_url, "Zero HSN-8544 cable/conductor keywords", score)
             except Exception as e:
                 logger.debug("RITES live HTTP scan skipped (%s): %s", page_url, e)
 
@@ -211,6 +214,8 @@ class GePNICBaseScraper(BasePortalScraper):
                                 "portal": self.name,
                                 "score": score,
                             })
+                        elif "DirectLink" in href and len(text) >= 15:
+                            record_rejected_tender(self.name, text, urljoin(self.base_url, href), "Non-cable tender category (relevance=0)", score)
                     except Exception:
                         continue
                 browser.close()

@@ -33,10 +33,11 @@ function ConfidenceBadge({ confidence }: { confidence: number | null }) {
 
 function StatusPill({ status }: { status: ComplianceRow['status'] }) {
   const palette: Record<string, { bg: string; fg: string }> = {
-    COMPLIANT:       { bg: '#052e16', fg: '#4ade80' },
-    SUPERIOR:        { bg: '#172554', fg: '#60a5fa' },
-    MINOR_DEVIATION: { bg: '#451a03', fg: '#fbbf24' },
-    HARD_DEVIATION:  { bg: '#450a0a', fg: '#f87171' },
+    COMPLIANT:               { bg: '#052e16', fg: '#4ade80' },
+    SUPERIOR:                { bg: '#172554', fg: '#60a5fa' },
+    MINOR_DEVIATION:         { bg: '#451a03', fg: '#fbbf24' },
+    UNVERIFIED_IN_DATASHEET: { bg: '#3b0764', fg: '#d8b4fe' },
+    HARD_DEVIATION:          { bg: '#450a0a', fg: '#f87171' },
   }
   const c = palette[status] ?? { bg: '#1e293b', fg: '#cbd5e1' }
   return (
@@ -175,6 +176,31 @@ export function PipelinePanel() {
                       {isOpen && matrix.length > 0 && (
                         <tr>
                           <td colSpan={6} style={{ padding: '10px 16px', background: '#020617', borderBottom: '1px solid #334155' }}>
+                            {(sku.critic_verdict || (sku.unverified_clauses && sku.unverified_clauses.length > 0)) && (
+                              <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                flexWrap: 'wrap',
+                                gap: 8,
+                                marginBottom: 8,
+                                padding: '6px 10px',
+                                borderRadius: 6,
+                                background: sku.critic_verdict === 'FLAGGED_RISK' || (sku.unverified_clauses?.length ?? 0) > 0 ? '#3b076466' : '#052e1666',
+                                border: `1px solid ${sku.critic_verdict === 'FLAGGED_RISK' || (sku.unverified_clauses?.length ?? 0) > 0 ? '#a855f766' : '#22c55e55'}`,
+                                fontSize: 11.5,
+                              }}>
+                                <span style={{ color: '#e9d5ff', fontWeight: 600 }}>
+                                  Adversarial GTP Critic: <strong>{sku.critic_verdict ?? 'VERIFIED'}</strong>
+                                  {sku.critic_finding ? ` — ${sku.critic_finding}` : ''}
+                                </span>
+                                {sku.unverified_clauses && sku.unverified_clauses.length > 0 && (
+                                  <span style={{ color: '#d8b4fe', fontFamily: 'monospace', fontSize: 11 }}>
+                                    Unverified in Datasheet: {sku.unverified_clauses.join(', ')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11.5 }}>
                               <thead>
                                 <tr style={{ color: '#64748b', borderBottom: '1px solid #1e293b', textAlign: 'left' }}>
@@ -182,6 +208,7 @@ export function PipelinePanel() {
                                   <th style={{ padding: '4px 8px' }}>Tender GTP Requirement</th>
                                   <th style={{ padding: '4px 8px' }}>Offered Catalog Value</th>
                                   <th style={{ padding: '4px 8px' }}>Compliance</th>
+                                  <th style={{ padding: '4px 8px' }}>Datasheet Proof / Evidence</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -191,6 +218,7 @@ export function PipelinePanel() {
                                     <td style={{ padding: '5px 8px', color: '#94a3b8' }}>{m.required}</td>
                                     <td style={{ padding: '5px 8px', color: '#e2e8f0' }}>{m.offered}</td>
                                     <td style={{ padding: '5px 8px' }}><StatusPill status={m.status} /></td>
+                                    <td style={{ padding: '5px 8px', color: '#94a3b8', fontSize: 11 }}>{m.evidence ?? 'Parametric SQL master'}</td>
                                   </tr>
                                 ))}
                               </tbody>

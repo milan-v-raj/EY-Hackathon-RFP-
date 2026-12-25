@@ -92,9 +92,13 @@ def _table_to_markdown(rows: list[list[Any]], max_rows: int = 80) -> str:
 
 
 def _extract_boq_rows_from_grid(
-    rows: list[list[Any]], source_name: str, location_tag: str
+    rows: list[list[Any]],
+    source_name: str,
+    location_tag: str,
+    excluded_collector: list[dict[str, Any]] | None = None,
+    totals_collector: list[int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Deterministically extract structured BOQ items from PDF or Excel table grids."""
+    """Deterministically extract structured BOQ items + capture excluded rows & stated total quantities."""
     items: list[dict[str, Any]] = []
     header_idx = -1
     desc_col = -1
@@ -134,24 +138,60 @@ def _extract_boq_rows_from_grid(
             continue
         desc = _clean_cell(row[desc_col])
         desc_lower = desc.lower()
-        if len(desc) < 10:
-            continue
-        # Reject document checklists, annexure indices, and GTP parameter labels
-        if any(noise in desc_lower for noise in NON_BOQ_NOISE_MARKERS):
-            continue
-        # Must mention a cable/wire term (whole word — never "applicable"!) AND a real electrical/size rating
-        if not CABLE_LINE_PATTERN.search(desc) or not CABLE_SPEC_RATING_PATTERN.search(desc):
-            continue
-        # Skip non-cable switchgear rows
-        if any(
-            skip in desc_lower
-            for skip in ("transformer", "circuit breaker", "isolator", "civil work", "excavation")
-        ) and not re.search(r"\b(cable|wire)\b", desc_lower):
+        if len(desc) < 4:
             continue
 
         raw_qty = _clean_cell(row[qty_col]) if (0 <= qty_col < len(row)) else ""
         unit = _clean_cell(row[unit_col]) if (0 <= unit_col < len(row)) else ""
         line_no = _clean_cell(row[sl_col]) if (0 <= sl_col < len(row)) else str(r_idx)
+
+        # Capture explicit Grand Total / Total row quantity for checksum reconciliation!
+        if re.match(r"^(grand\s*total|total(?:\s+quantity|\s+length)?|sub\s*total)\b", desc_lower):
+            tot_q, _ = normalize_quantity_and_unit(raw_qty, unit)
+            if tot_q and totals_collector is not None:
+                totals_collector.append(tot_q)
+            continue
+
+        if len(desc) < 10:
+            continue
+
+        # Reject document checklists, annexure indices, and GTP parameter labels (recorded in excluded_collector!)
+        matched_noise = next((noise for noise in NON_BOQ_NOISE_MARKERS if noise in desc_lower), None)
+        if matched_noise:
+            if excluded_collector is not None and len(excluded_collector) < 40:
+                excluded_collector.append({
+                    "line_no": line_no,
+                    "description": desc[:140],
+                    "reason": f"Checklist / Annexure / GTP metadata ('{matched_noise}')",
+                    "citation": f"{source_name} ({location_tag})",
+                })
+            continue
+
+        # Skip non-cable switchgear / civil rows
+        matched_switchgear = next(
+            (skip for skip in ("transformer", "circuit breaker", "isolator", "civil work", "excavation") if skip in desc_lower),
+            None,
+        )
+        if matched_switchgear and not re.search(r"\b(cable|wire)\b", desc_lower):
+            if excluded_collector is not None and len(excluded_collector) < 40:
+                excluded_collector.append({
+                    "line_no": line_no,
+                    "description": desc[:140],
+                    "reason": f"Non-cable equipment/works ('{matched_switchgear}')",
+                    "citation": f"{source_name} ({location_tag})",
+                })
+            continue
+
+        # Must mention a cable/wire term (whole word) AND a real electrical/size rating
+        if not CABLE_LINE_PATTERN.search(desc) or not CABLE_SPEC_RATING_PATTERN.search(desc):
+            if excluded_collector is not None and len(excluded_collector) < 40 and len(desc) >= 14:
+                excluded_collector.append({
+                    "line_no": line_no,
+                    "description": desc[:140],
+                    "reason": "No quantitative cable electrical/dimensional spec rating",
+                    "citation": f"{source_name} ({location_tag})",
+                })
+            continue
 
         qty_val, norm_unit = normalize_quantity_and_unit(raw_qty, unit)
         items.append({
@@ -283,7 +323,11 @@ class TenderDocumentParser:
         merged_comm_md = []
         corrigendum_notes = []
         all_boq_items: list[dict[str, Any]] = []
+        all_excluded: list[dict[str, Any]] = []
+        stated_totals: list[int] = []
         total_pages = 0
+        total_tables = 0
+        total_unreadable = 0
         ocr_warnings = []
 
         for f in extracted_files:
@@ -292,6 +336,9 @@ class TenderDocumentParser:
             if "error" in sub:
                 continue
             total_pages += sub.get("page_count", 1)
+            cov = sub.get("coverage_stats") or {}
+            total_tables += int(cov.get("tables_parsed") or 0)
+            total_unreadable += int(cov.get("unreadable_scanned_pages") or 0)
             if role == "CORRIGENDUM":
                 corrigendum_notes.append(
                     f"[CORRIGENDUM: {f.name}]\n{sub.get('header_text', '')[:3000]}"
@@ -305,6 +352,9 @@ class TenderDocumentParser:
             if sub.get("comm_text"):
                 merged_comm_md.append(f"=== TESTING & COMMERCIAL ({f.name}) ===\n{sub['comm_text']}")
             all_boq_items.extend(sub.get("boq_items", []))
+            all_excluded.extend(sub.get("excluded_rows", []))
+            if sub.get("stated_total_m"):
+                stated_totals.append(int(sub["stated_total_m"]))
             if sub.get("ocr_warning"):
                 ocr_warnings.append(f"{f.name}: {sub['ocr_warning']}")
 
@@ -316,6 +366,14 @@ class TenderDocumentParser:
             "tech_text": "\n\n".join(merged_tech_md)[:PDF_TEXT_LIMIT],
             "comm_text": "\n\n".join(merged_comm_md)[:10000],
             "boq_items": all_boq_items,
+            "excluded_rows": all_excluded[:40],
+            "stated_total_m": stated_totals[-1] if stated_totals else None,
+            "coverage_stats": {
+                "pages_total": total_pages,
+                "pages_read": total_pages,
+                "unreadable_scanned_pages": total_unreadable,
+                "tables_parsed": total_tables,
+            },
             "corrigendum_notes": "\n".join(corrigendum_notes),
             "ocr_warning": "; ".join(ocr_warnings) if ocr_warnings else None,
         }
@@ -325,6 +383,8 @@ class TenderDocumentParser:
     def _parse_excel(self, xlsx_path: Path) -> dict[str, Any]:
         wb = openpyxl.load_workbook(xlsx_path, data_only=True)
         boq_items: list[dict[str, Any]] = []
+        excluded_rows: list[dict[str, Any]] = []
+        stated_totals: list[int] = []
         md_tables: list[str] = []
         header_lines: list[str] = []
 
@@ -333,13 +393,15 @@ class TenderDocumentParser:
             rows = [list(r) for r in ws.iter_rows(values_only=True)]
             if not rows:
                 continue
-            # Top rows often contain Tender Inviting Authority / Work Name in GePNIC BOQ sheets
             for r in rows[:12]:
                 line = " ".join(_clean_cell(c) for c in r if c is not None).strip()
                 if line:
                     header_lines.append(line)
 
-            extracted = _extract_boq_rows_from_grid(rows, xlsx_path.name, f"Sheet '{sheet_name}'")
+            extracted = _extract_boq_rows_from_grid(
+                rows, xlsx_path.name, f"Sheet '{sheet_name}'",
+                excluded_collector=excluded_rows, totals_collector=stated_totals,
+            )
             boq_items.extend(extracted)
             md = _table_to_markdown(rows, max_rows=100)
             if md:
@@ -353,6 +415,14 @@ class TenderDocumentParser:
             "tech_text": "",
             "comm_text": "",
             "boq_items": boq_items,
+            "excluded_rows": excluded_rows[:40],
+            "stated_total_m": stated_totals[-1] if stated_totals else None,
+            "coverage_stats": {
+                "pages_total": len(wb.sheetnames),
+                "pages_read": len(wb.sheetnames),
+                "unreadable_scanned_pages": 0,
+                "tables_parsed": len(md_tables),
+            },
             "corrigendum_notes": "",
             "ocr_warning": None,
         }
@@ -446,6 +516,9 @@ class TenderDocumentParser:
                 table_target_pages.add(p["page_no"] + 1)
 
         # Stage 2: Targeted pdfplumber table extraction on BOQ/Header/GTP pages only
+        excluded_rows: list[dict[str, Any]] = []
+        stated_totals: list[int] = []
+        tables_parsed = 0
         try:
             with pdfplumber.open(str(pdf_path)) as pdf:
                 for pno in sorted(table_target_pages):
@@ -458,8 +531,12 @@ class TenderDocumentParser:
                         for t_i, tbl in enumerate(tables, start=1):
                             if not tbl:
                                 continue
+                            tables_parsed += 1
                             boq_items.extend(
-                                _extract_boq_rows_from_grid(tbl, pdf_path.name, f"Page {pno}")
+                                _extract_boq_rows_from_grid(
+                                    tbl, pdf_path.name, f"Page {pno}",
+                                    excluded_collector=excluded_rows, totals_collector=stated_totals,
+                                )
                             )
                             md = _table_to_markdown(tbl)
                             if md:
@@ -524,6 +601,14 @@ class TenderDocumentParser:
             "tech_text": tech_text,
             "comm_text": comm_text,
             "boq_items": deduplicate_boq_items(boq_items),
+            "excluded_rows": excluded_rows[:40],
+            "stated_total_m": stated_totals[-1] if stated_totals else None,
+            "coverage_stats": {
+                "pages_total": len(reader.pages),
+                "pages_read": total_pages,
+                "unreadable_scanned_pages": low_text_pages,
+                "tables_parsed": tables_parsed,
+            },
             "boq_pages": sorted(boq_page_nos),
             "corrigendum_notes": "",
             "ocr_warning": ocr_warning,

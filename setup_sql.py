@@ -42,7 +42,7 @@ def _execmany(cursor, sql: str, rows):
 
 
 def _migrate_sqlite_columns(cursor) -> None:
-    """Safely add new enterprise columns to existing bid_jobs table without wiping rows."""
+    """Safely add new enterprise columns to existing tables without wiping rows."""
     cols = {r[1] for r in cursor.execute("PRAGMA table_info(bid_jobs)").fetchall()}
     migrations = [
         ("pqr_report_json", "TEXT DEFAULT '{}'"),
@@ -52,6 +52,10 @@ def _migrate_sqlite_columns(cursor) -> None:
     for col, col_def in migrations:
         if col not in cols:
             cursor.execute(f"ALTER TABLE bid_jobs ADD COLUMN {col} {col_def}")
+
+    tf_cols = {r[1] for r in cursor.execute("PRAGMA table_info(tender_feed)").fetchall()}
+    if tf_cols and "lifecycle_status" not in tf_cols:
+        cursor.execute("ALTER TABLE tender_feed ADD COLUMN lifecycle_status TEXT DEFAULT 'ACTIVE'")
 
 
 def create_db(db_path: str = PRICING_DB_PATH, reset_catalog: bool = True) -> dict:
@@ -114,8 +118,21 @@ def create_db(db_path: str = PRICING_DB_PATH, reset_catalog: bool = True) -> dic
                 pqr_summary         TEXT DEFAULT '',
                 corrigendum_note    TEXT DEFAULT '',
                 source_type         TEXT DEFAULT 'PORTAL',
+                lifecycle_status    TEXT DEFAULT 'ACTIVE',
                 content_hash        TEXT DEFAULT '',
                 discovered_at       TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS rejected_tenders (
+                reject_id           TEXT PRIMARY KEY,
+                portal              TEXT NOT NULL,
+                title               TEXT NOT NULL,
+                url                 TEXT DEFAULT '',
+                rejection_reason    TEXT NOT NULL,
+                relevance_score     INTEGER DEFAULT 0,
+                rejected_at         TEXT NOT NULL
             )
         """)
 
@@ -468,13 +485,14 @@ def ensure_db_initialized(db_path: str = PRICING_DB_PATH) -> None:
             r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         required = {
-            "material_pricing", "service_pricing", "tender_feed", "bid_jobs",
+            "material_pricing", "service_pricing", "tender_feed", "rejected_tenders", "bid_jobs",
             "company_profile", "certificate_vault", "users", "audit_logs", "scheduler_runs",
         }
         needs_init = not required.issubset(tables)
         if not needs_init:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(bid_jobs)").fetchall()}
-            if "pqr_report_json" not in cols or "commercial_params_json" not in cols:
+            tf_cols = {r[1] for r in conn.execute("PRAGMA table_info(tender_feed)").fetchall()}
+            if "pqr_report_json" not in cols or "commercial_params_json" not in cols or "lifecycle_status" not in tf_cols:
                 needs_init = True
     finally:
         conn.close()

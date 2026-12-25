@@ -12,9 +12,10 @@ import { ProposalPanel } from './components/proposal/ProposalPanel'
 import { CompanyVaultPanel } from './components/company/CompanyVaultPanel'
 import { SchedulerEmailPanel } from './components/scheduler/SchedulerEmailPanel'
 import { AuditTrailPanel } from './components/audit/AuditTrailPanel'
+import { VerificationBenchmarkPanel } from './components/verification/VerificationBenchmarkPanel'
 import { ErrorBoundary } from './components/ErrorBoundary'
 
-type ActiveTab = 'workbench' | 'scheduler' | 'vault' | 'audit'
+type ActiveTab = 'workbench' | 'scheduler' | 'vault' | 'audit' | 'verification'
 
 export default function App() {
   const { token, user, logout } = useAuthStore()
@@ -98,10 +99,11 @@ export default function App() {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
         {(
           [
-            ['workbench', '1. Bid Engineering Workbench'],
-            ['scheduler', '2. Portal Scheduler & Email Alerts'],
-            ['vault',     '3. PQR Profile & Certificate Vault'],
-            ['audit',     '4. RBAC & Immutable Audit Trail'],
+            ['workbench',    '1. Bid Engineering Workbench'],
+            ['scheduler',    '2. Portal Scheduler & Email Alerts'],
+            ['vault',        '3. PQR Profile & Certificate Vault'],
+            ['audit',        '4. RBAC & Immutable Audit Trail'],
+            ['verification', '5. Verification & Golden Benchmark'],
           ] as [ActiveTab, string][]
         ).map(([id, label]) => (
           <button
@@ -160,6 +162,12 @@ export default function App() {
       {tab === 'audit' && (
         <ErrorBoundary label="RBAC & Audit Trail">
           <AuditTrailPanel />
+        </ErrorBoundary>
+      )}
+
+      {tab === 'verification' && (
+        <ErrorBoundary label="Verification & Benchmark">
+          <VerificationBenchmarkPanel />
         </ErrorBoundary>
       )}
     </div>

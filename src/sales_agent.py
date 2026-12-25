@@ -22,9 +22,6 @@ class SalesAgent:
     """
     Handles Simulation Fixture loading and Live URL Tender Harvesting
     without spawning visible Selenium browser windows.
-    - If URL points to a PDF / Excel / DOCX / ZIP -> downloads & parses via LocalPDFSalesAgent.
-    - If URL is an HTML tender page -> detects linked NIT attachments first, or extracts
-      structured HTML tables + clean page content (stopping cleanly if CAPTCHA-gated).
     """
 
     def __init__(self, mock_data_path: str | None = None):
@@ -35,7 +32,6 @@ class SalesAgent:
         if not p.exists():
             return {"error": "Mock data file not found!"}
         data = json.loads(p.read_text(encoding="utf-8"))
-        # Enrich demo fixture with structured BOQ items so technical/pricing inspect exact rows
         data.setdefault(
             "boq_items",
             [
@@ -55,6 +51,16 @@ class SalesAgent:
                 },
             ],
         )
+        from src.verification_engine import verify_boq_integrity
+
+        data.setdefault("excluded_rows", [])
+        data["boq_verification"] = verify_boq_integrity(
+            boq_items=data["boq_items"],
+            source_text=data.get("raw_text", ""),
+            grid_items=data["boq_items"],
+            excluded_rows=data["excluded_rows"],
+            coverage_stats={"pages_total": 1, "pages_read": 1, "unreadable_scanned_pages": 0, "tables_parsed": 1},
+        )
         return data
 
     def run_real_scrape(self, target_url: str) -> dict:
@@ -73,7 +79,6 @@ class SalesAgent:
         ctype = (resp.headers.get("content-type") or "").lower()
         clean_path = urlparse(target_url).path.lower()
 
-        # 1. Direct binary tender document (.pdf, .xlsx, .docx, .zip)
         if (
             "pdf" in ctype
             or resp.content[:5] == b"%PDF-"
@@ -89,7 +94,6 @@ class SalesAgent:
             data["source_url"] = target_url
             return data
 
-        # 2. HTML tender page — check compliance boundary first
         html_text = resp.text
         if any(m in html_text[:15000].lower() for m in ANTI_BOT_OR_LOGIN_MARKERS):
             return {
@@ -101,7 +105,6 @@ class SalesAgent:
 
         soup = BeautifulSoup(html_text, "html.parser")
 
-        # Check if page links directly to an NIT PDF/ZIP/XLSX attachment
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
             if href.lower().split("?")[0].endswith((".pdf", ".zip", ".xlsx")):
@@ -121,7 +124,6 @@ class SalesAgent:
                 except Exception:
                     continue
 
-        # Otherwise extract structured HTML tables + clean text
         for tag in soup(["script", "style", "noscript", "nav", "footer"]):
             tag.decompose()
 

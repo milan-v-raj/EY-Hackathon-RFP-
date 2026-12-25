@@ -9,10 +9,12 @@ import type {
   CreateJobRequest,
   DiscoverRequest,
   DiscoverResponse,
+  GoldenBenchmarkResponse,
   JobHistoryItem,
   JobStatusResponse,
   PqrReport,
   Quote,
+  RejectedTenderItem,
   ResumeRequest,
   SchedulerStatus,
   SkuMatch,
@@ -132,8 +134,22 @@ export const api = {
 
   // Catalog, Inbox & Pipeline Jobs
   getCatalog: () => get<{ items: CatalogSku[] }>('/catalog'),
-  getTenderInbox: (portal?: string) =>
-    get<{ items: TenderInboxItem[] }>(portal ? `/tenders?portal=${encodeURIComponent(portal)}` : '/tenders'),
+  getTenderInbox: (portal?: string, activeOnly = true) => {
+    const qs = new URLSearchParams()
+    if (portal) qs.set('portal', portal)
+    qs.set('active_only', String(activeOnly))
+    return get<{ items: TenderInboxItem[] }>(`/tenders?${qs.toString()}`)
+  },
+
+  // Verification & Golden Benchmark
+  getGoldenBenchmark: () => get<GoldenBenchmarkResponse>('/verification/benchmark'),
+  runGoldenBenchmark: () => post<GoldenBenchmarkResponse>('/verification/benchmark', {}),
+  getRejectedTenders: (limit = 30) => get<{ items: RejectedTenderItem[] }>(`/verification/rejected-tenders?limit=${limit}`),
+  reverifyTenderLifecycles: () =>
+    post<{ newly_archived: number; active_count: number; archived_count: number; items: TenderInboxItem[] }>(
+      '/verification/reverify-tenders',
+      {},
+    ),
   refreshTenderInbox: (portals?: string[]) =>
     post<{ harvested_count: number; corrigenda_detected: number; items: TenderInboxItem[] }>('/tenders/refresh', portals ?? null),
   listJobs: () => get<{ items: JobHistoryItem[] }>('/jobs'),

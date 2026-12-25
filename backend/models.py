@@ -71,6 +71,7 @@ class ComplianceRow(BaseModel):
     required:  str
     offered:   str
     status:    str
+    evidence:  Optional[str] = None
 
 
 class AlternativeSku(BaseModel):
@@ -90,6 +91,9 @@ class SkuMatch(BaseModel):
     disposition:         Optional[str] = None
     citation:            Optional[str] = None
     reason:              str
+    unverified_clauses:  List[str] = Field(default_factory=list)
+    critic_verdict:      Optional[str] = None
+    critic_finding:      Optional[str] = None
     compliance_matrix:   List[ComplianceRow] = Field(default_factory=list)
     alternatives:        List[AlternativeSku] = Field(default_factory=list)
 

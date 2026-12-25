@@ -12,9 +12,10 @@ from langchain_core.prompts import PromptTemplate
 from langchain_groq import ChatGroq
 
 from src.config import LLM_MODEL, LLM_TEMPERATURE, PDF_TEXT_LIMIT
-from src.document_parser import TenderDocumentParser, normalize_quantity_and_unit
+from src.document_parser import TenderDocumentParser, deduplicate_boq_items, normalize_quantity_and_unit
 from src.utils.json_utils import extract_json
 from src.utils.retry import invoke_with_retry
+from src.verification_engine import verify_boq_integrity
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -190,6 +191,19 @@ RULES:
                 "citation": str(item.get("citation") or "Extracted"),
             })
 
+        clean_items = deduplicate_boq_items(clean_items)
+
+        # Run BOQ Completeness, Sequence Gap, Checksum & Verbatim Grounding Verifier
+        source_corpus = "\n".join([header_text, boq_text, tech_text, comm_text])
+        boq_verification = verify_boq_integrity(
+            boq_items=clean_items,
+            source_text=source_corpus,
+            grid_items=grid_boq_items,
+            excluded_rows=parsed.get("excluded_rows") or [],
+            stated_total_m=parsed.get("stated_total_m"),
+            coverage_stats=parsed.get("coverage_stats") or {"pages_total": parsed.get("page_count", 1)},
+        )
+
         # Build rich, lossless raw_text for downstream agents & UI display
         summary_lines = []
         for it in clean_items:
@@ -225,6 +239,8 @@ RULES:
             "source_url": f"Local File: {', '.join(parsed.get('source_files', [Path(self.file_path).name]))}",
             "page_count": parsed.get("page_count", 1),
             "boq_items": clean_items,
+            "excluded_rows": parsed.get("excluded_rows") or [],
+            "boq_verification": boq_verification,
             "pqr_summary": pqr_summary,
             "testing_summary": testing_summary,
             "commercial_summary": commercial_summary,

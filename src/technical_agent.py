@@ -28,6 +28,7 @@ from src.document_parser import normalize_quantity_and_unit
 from src.spec_engine import parse_cable_requirement, rank_candidates_for_item, score_sku_against_spec
 from src.utils.json_utils import extract_json
 from src.utils.retry import invoke_with_retry
+from src.verification_engine import run_adversarial_gtp_critic
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -291,15 +292,56 @@ Return ONLY JSON: {{"selected_sku": "SKU_ID", "reason": "..."}}""",
                     else:
                         logger.debug("LLM candidate refinement skipped on item %s: %s", line_no, e)
 
+            # Re-verify winning candidate against retrieved PDF Datasheet chunks to resolve or confirm UNVERIFIED_IN_DATASHEET
+            rag_ctx = ""
+            best_sku_row = get_sku_by_id(best["sku_id"])
+            if best.get("unverified_clauses") and best_sku_row:
+                rag_ctx = self._retrieve_item_context(f"{best['sku_id']} {desc}", rfp_id=rfp_id)
+                if rag_ctx:
+                    best = score_sku_against_spec(
+                        req_spec,
+                        best_sku_row,
+                        bm25_norm=1.0,
+                        datasheet_context=rag_ctx,
+                    )
+
+            # 3. Independent Adversarial GTP Critic Pass (runs on HT/EHV >=11kV or items with unverified/deviation flags)
+            critic_verdict = "APPROVED" if not (best["hard_violations"] or best.get("unverified_clauses")) else "FLAGGED_RISK"
+            critic_finding = "Deterministic parametric & datasheet invariants verified."
+            needs_critic_llm = (
+                not self._llm_auth_failed
+                and best_sku_row is not None
+                and (
+                    (req_spec.get("voltage_kv") or 0) >= 11.0
+                    or bool(best.get("unverified_clauses"))
+                    or bool(best.get("soft_deviations"))
+                )
+            )
+            if needs_critic_llm and best_sku_row is not None:
+                if not rag_ctx:
+                    rag_ctx = self._retrieve_item_context(desc, rfp_id=rfp_id)
+                critic_res = run_adversarial_gtp_critic(
+                    llm=self.llm,
+                    item_desc=desc,
+                    sku_row=best_sku_row,
+                    datasheet_ctx=rag_ctx,
+                    tender_ctx=str(rfp_data.get("testing_summary") or ""),
+                )
+                if critic_res.get("verdict") in ("APPROVED", "FLAGGED_RISK"):
+                    critic_verdict = critic_res["verdict"]
+                    critic_finding = critic_res["finding"]
+
             # Build deterministic engineering reason if LLM tie-break wasn't needed
             if best.get("llm_reason"):
                 reason = best["llm_reason"]
             elif best["hard_violations"]:
                 reason = f"Requires Engineering Review / MTO: {'; '.join(best['hard_violations'])}"
+            elif best.get("unverified_clauses"):
+                reason = f"Unverified in SKU Datasheet (Engineer check required): {', '.join(best['unverified_clauses'])}"
             elif best["soft_deviations"]:
                 reason = f"Closest SKU with minor deviation: {'; '.join(best['soft_deviations'])}"
             else:
-                reason = f"Full parametric compliance with {best['description']}"
+                reason = f"Full parametric & semantic compliance with {best['description']}"
 
             results.append({
                 "line_no": line_no,
@@ -311,6 +353,9 @@ Return ONLY JSON: {{"selected_sku": "SKU_ID", "reason": "..."}}""",
                 "disposition": best["disposition"],
                 "citation": str(item.get("citation") or "BOQ"),
                 "reason": reason,
+                "unverified_clauses": best.get("unverified_clauses") or [],
+                "critic_verdict": critic_verdict,
+                "critic_finding": critic_finding,
                 "compliance_matrix": best["compliance_matrix"],
                 "alternatives": [
                     {

@@ -12,6 +12,7 @@ from backend.routers.auth import router as auth_router
 from backend.routers.company import router as company_router
 from backend.routers.jobs import router as jobs_router
 from backend.routers.scheduler import router as scheduler_router
+from backend.routers.verification import router as verification_router
 from src.db import get_db_backend_name, init_db
 from src.event_bus import event_bus
 from src.scheduler import scheduler_service
@@ -70,6 +71,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix="/api")
 app.include_router(company_router, prefix="/api")
 app.include_router(scheduler_router, prefix="/api")
+app.include_router(verification_router, prefix="/api")
 app.include_router(jobs_router, prefix="/api")
 
 

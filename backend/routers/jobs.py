@@ -91,9 +91,10 @@ async def get_product_catalog(user: AuthUser = Depends(get_current_user)):
 async def get_tender_inbox(
     portal: str | None = None,
     limit: int = 30,
+    active_only: bool = True,
     user: AuthUser = Depends(get_current_user),
 ):
-    return {"items": list_tender_feed(limit=limit, portal=portal)}
+    return {"items": list_tender_feed(limit=limit, portal=portal, active_only=active_only)}
 
 
 @router.post("/tenders/refresh")

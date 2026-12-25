@@ -231,7 +231,11 @@ def _metal_compatible(req_metal: str | None, sku_metal: str) -> tuple[bool, str]
 
 
 def score_sku_against_spec(
-    req: dict[str, Any], sku: dict[str, Any], bm25_norm: float = 0.0
+    req: dict[str, Any],
+    sku: dict[str, Any],
+    bm25_norm: float = 0.0,
+    datasheet_context: str = "",
+    item_gtp_context: str = "",
 ) -> dict[str, Any]:
     """
     Evaluate a catalog SKU against a parsed CableRequirementSpec using electrical
@@ -373,6 +377,19 @@ def score_sku_against_spec(
         score -= 8
         matrix.append({"parameter": "Outer Sheath", "required": req["sheath_type"], "offered": str(sku.get("sheath_type")), "status": "MINOR_DEVIATION"})
 
+    # 9. Hidden Semantic GTP Clauses & Datasheet Evidence Verification
+    from src.verification_engine import evaluate_semantic_gtp_clauses
+
+    sem = evaluate_semantic_gtp_clauses(
+        item_desc=str(req.get("raw_description") or ""),
+        sku_row=sku,
+        datasheet_context=datasheet_context,
+        item_gtp_context=item_gtp_context,
+    )
+    matrix.extend(sem["matrix_rows"])
+    hard_violations.extend(sem["semantic_hard_fails"])
+    unverified_clauses = sem["unverified_clauses"]
+
     # Lexical BM25 tie-breaker boost (+0 to +4 pts)
     score += bm25_norm * 4.0
 
@@ -389,8 +406,12 @@ def score_sku_against_spec(
         final_conf = min(35, max(15, int(round(20 + bm25_norm * 15))))
         disposition = "MAKE_TO_ORDER_OR_REVIEW"
     elif hard_violations:
-        final_conf = max(15, min(55, int(round(score))))
+        final_conf = max(15, min(55, int(round(score - 25))))
         disposition = "MAKE_TO_ORDER_OR_REVIEW"
+    elif unverified_clauses:
+        # Never claim 90%+ compliance when a mandated GTP feature lacks datasheet proof!
+        final_conf = min(68, max(58, int(round(score - 22))))
+        disposition = "UNVERIFIED_DATASHEET_CLAUSE"
     elif soft_deviations:
         final_conf = max(58, min(82, int(round(score))))
         disposition = "MATCH_WITH_DEVIATION" if final_conf < 75 else "STANDARD_MATCH"
@@ -406,6 +427,7 @@ def score_sku_against_spec(
         "disposition": disposition,
         "hard_violations": hard_violations,
         "soft_deviations": soft_deviations,
+        "unverified_clauses": unverified_clauses,
         "compliance_matrix": matrix,
     }
 

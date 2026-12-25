@@ -25,7 +25,8 @@ export interface ComplianceRow {
   parameter: string
   required: string
   offered: string
-  status: 'COMPLIANT' | 'SUPERIOR' | 'MINOR_DEVIATION' | 'HARD_DEVIATION' | string
+  status: 'COMPLIANT' | 'SUPERIOR' | 'MINOR_DEVIATION' | 'UNVERIFIED_IN_DATASHEET' | 'HARD_DEVIATION' | string
+  evidence?: string | null
 }
 
 export interface AlternativeSku {
@@ -45,6 +46,9 @@ export interface SkuMatch {
   disposition?: string
   citation?: string
   reason: string
+  unverified_clauses?: string[]
+  critic_verdict?: 'APPROVED' | 'FLAGGED_RISK' | 'DETERMINISTIC_ONLY' | string
+  critic_finding?: string | null
   compliance_matrix?: ComplianceRow[]
   alternatives?: AlternativeSku[]
 }
@@ -197,6 +201,71 @@ export interface TenderInboxItem {
   pqr_summary: string
   corrigendum_note: string
   source_type?: string
+  lifecycle_status?: 'ACTIVE' | 'EXPIRED_ARCHIVED' | string
+}
+
+export interface BoqVerification {
+  verdict: 'VERIFIED' | 'WARNINGS_DETECTED' | 'HALLUCINATION_OR_GAP_RISK' | string
+  sequence_status: 'CONTINUOUS' | 'GAP_DETECTED' | 'UNNUMBERED' | string
+  missing_line_numbers: number[]
+  checksum_status: 'CHECKSUM_MATCH' | 'CHECKSUM_MISMATCH' | 'NO_TOTAL_ROW_IN_DOC' | string
+  stated_total_m: number | null
+  extracted_total_m: number
+  ungrounded_items_count: number
+  dual_pass_verified_count: number
+  boq_rows_kept: number
+  excluded_rows_count: number
+  pages_total: number
+  pages_read: number
+  unreadable_scanned_pages: number
+  tables_parsed: number
+  warnings: string[]
+}
+
+export interface ExcludedBoqRow {
+  line_no: string
+  description: string
+  reason: string
+  citation: string
+}
+
+export interface GoldenBenchmarkCase {
+  case_id: string
+  category: string
+  description: string
+  expected: string
+  actual: string
+  passed: boolean
+}
+
+export interface GoldenBenchmarkResponse {
+  summary: {
+    total_cases: number
+    passed_cases: number
+    overall_pass_rate_pct: number
+    syntactic_top1_accuracy_pct: number
+    unsafe_escape_rate_pct: number
+    semantic_trap_catch_rate_pct: number
+    completeness_catch_rate_pct: number
+    duration_ms: number
+  }
+  cases: GoldenBenchmarkCase[]
+  production_feedback_cases: Array<{
+    timestamp: string
+    engineer: string
+    job_id: string
+    sku_overrides: Record<string, string>
+  }>
+}
+
+export interface RejectedTenderItem {
+  reject_id: string
+  portal: string
+  title: string
+  url: string
+  rejection_reason: string
+  relevance_score: number
+  rejected_at: string
 }
 
 export interface JobHistoryItem {

@@ -88,7 +88,10 @@ export function HumanReviewPanel() {
           const lineKey = item.line_no ?? String(i + 1)
           const currentChoice = overrides[lineKey] ?? item.selected_sku
           const deviations = (item.compliance_matrix ?? []).filter(
-            (m) => m.status === 'HARD_DEVIATION' || m.status === 'MINOR_DEVIATION'
+            (m) =>
+              m.status === 'HARD_DEVIATION' ||
+              m.status === 'MINOR_DEVIATION' ||
+              m.status === 'UNVERIFIED_IN_DATASHEET'
           )
           const alts = item.alternatives ?? []
 
@@ -112,6 +115,20 @@ export function HumanReviewPanel() {
                 </span>
               </div>
 
+              {item.critic_verdict === 'FLAGGED_RISK' && item.critic_finding && (
+                <div style={{
+                  background: '#3b076488',
+                  border: '1px solid #a855f766',
+                  color: '#e9d5ff',
+                  borderRadius: 6,
+                  padding: '6px 10px',
+                  fontSize: 11.5,
+                  marginBottom: 8,
+                }}>
+                  <strong>Adversarial GTP Critic Flag:</strong> {item.critic_finding}
+                </div>
+              )}
+
               {deviations.length > 0 && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
                   {deviations.map((d, di) => (
@@ -119,9 +136,25 @@ export function HumanReviewPanel() {
                       key={di}
                       style={{
                         fontSize: 11,
-                        background: d.status === 'HARD_DEVIATION' ? '#450a0a' : '#451a03',
-                        color: d.status === 'HARD_DEVIATION' ? '#fca5a5' : '#fde68a',
-                        border: `1px solid ${d.status === 'HARD_DEVIATION' ? '#ef444466' : '#f59e0b66'}`,
+                        background:
+                          d.status === 'HARD_DEVIATION'
+                            ? '#450a0a'
+                            : d.status === 'UNVERIFIED_IN_DATASHEET'
+                              ? '#3b0764'
+                              : '#451a03',
+                        color:
+                          d.status === 'HARD_DEVIATION'
+                            ? '#fca5a5'
+                            : d.status === 'UNVERIFIED_IN_DATASHEET'
+                              ? '#d8b4fe'
+                              : '#fde68a',
+                        border: `1px solid ${
+                          d.status === 'HARD_DEVIATION'
+                            ? '#ef444466'
+                            : d.status === 'UNVERIFIED_IN_DATASHEET'
+                              ? '#a855f766'
+                              : '#f59e0b66'
+                        }`,
                         padding: '3px 8px',
                         borderRadius: 4,
                       }}

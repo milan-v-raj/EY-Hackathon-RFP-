@@ -5,7 +5,12 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from src.config import IMAP_HOST, SCHEDULER_ENABLED, SCHEDULER_INTERVAL_MINUTES
-from src.db import list_scheduler_runs, record_audit_log, record_scheduler_run
+from src.db import (
+    list_scheduler_runs,
+    record_audit_log,
+    record_scheduler_run,
+    reverify_tender_lifecycles,
+)
 from src.email_ingest import poll_imap_inbox
 from src.portals.registry import PortalRegistry
 
@@ -109,10 +114,23 @@ class PortalSchedulerService:
             tenders_found += len(harvested)
             corrigenda += sum(1 for t in harvested if t.get("_corrigendum_detected"))
 
+            # Re-verify active lifecycle status & archive expired tenders
+            archived_expired = await loop.run_in_executor(None, reverify_tender_lifecycles)
+
             # Also poll official IMAP vendor alert mailbox if configured
             imap_res = await loop.run_in_executor(None, poll_imap_inbox)
             tenders_found += int(imap_res.get("ingested_count", 0))
             corrigenda += int(imap_res.get("corrigenda_detected", 0))
+
+            # Portal Yield Anomaly Check against rolling historical average
+            past_runs = [r for r in list_scheduler_runs(limit=7) if r.get("status") == "SUCCESS"]
+            if past_runs:
+                avg_yield = sum(int(r.get("tenders_found") or 0) for r in past_runs) / len(past_runs)
+                if avg_yield >= 2.0 and tenders_found < avg_yield * 0.5:
+                    status = "DEGRADED_YIELD_ALERT"
+                    err_msg = f"Yield anomaly: found {tenders_found} tenders vs rolling average {avg_yield:.1f} (check portal pagination/DOM)"
+            if archived_expired > 0 and not err_msg:
+                err_msg = f"Auto-archived {archived_expired} expired tender(s)"
         except Exception as e:
             status = "FAILED"
             err_msg = str(e)
