@@ -205,3 +205,25 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Project-specific runtime & generated artifacts
+pricing_data.db
+*.db
+*.db-shm
+*.db-wal
+data/vectordb/
+data/vectordb_catalogue/
+data/vectordb_tenders/
+data/downloads/
+data/exports/
+data/certificates/
+data/graph_checkpoints.db*
+temp_rfp.pdf
+*.pdf
+!data/pdfs/
+.vscode/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/

@@ -1,0 +1,323 @@
+// Types mirroring the FastAPI Pydantic v2 Enterprise models
+
+export type AcquisitionMode = 'simulation' | 'web_scrape' | 'pdf' | 'autonomous' | 'inbox'
+export type JobStatus = 'pending' | 'running' | 'interrupted' | 'complete' | 'failed'
+export type UserRole = 'admin' | 'sales' | 'engineer' | 'commercial'
+
+export interface UserPermissions {
+  can_discover: boolean
+  can_approve_hitl: boolean
+  can_reprice: boolean
+  can_manage_vault: boolean
+  can_trigger_scheduler: boolean
+  can_view_audit: boolean
+}
+
+export interface AuthUser {
+  user_id: string
+  email: string
+  full_name: string
+  role: UserRole
+  permissions: UserPermissions
+}
+
+export interface ComplianceRow {
+  parameter: string
+  required: string
+  offered: string
+  status: 'COMPLIANT' | 'SUPERIOR' | 'MINOR_DEVIATION' | 'HARD_DEVIATION' | string
+}
+
+export interface AlternativeSku {
+  sku_id: string
+  description: string
+  unit_price: number
+  confidence: number
+}
+
+export interface SkuMatch {
+  line_no?: string
+  rfp_item_name: string
+  selected_sku: string
+  matched_description?: string
+  quantity: number | null
+  confidence: number
+  disposition?: string
+  citation?: string
+  reason: string
+  compliance_matrix?: ComplianceRow[]
+  alternatives?: AlternativeSku[]
+}
+
+export interface LineItem {
+  line_no?: string
+  rfp_item_name?: string
+  sku_id?: string
+  description: string
+  hsn_code?: string
+  unit_price: number
+  margin_pct?: number
+  discount_pct?: number
+  quoted_unit_price?: number
+  quantity: number
+  drums?: number
+  subtotal: number
+  quoted_subtotal?: number
+  is_rate_contract?: boolean
+}
+
+export interface MatchedService {
+  service_id: string
+  description: string
+  category: string
+  quantity: number
+  unit_cost: number
+  total_cost: number
+}
+
+export interface CommercialParams {
+  default_margin_pct: number
+  copper_inr_per_kg: number
+  aluminium_inr_per_kg: number
+  freight_distance_km: number
+  freight_rate_per_drum_km: number
+  transit_insurance_pct: number
+  payment_credit_days: number
+  annual_interest_rate_pct: number
+  emd_amount_inr: number
+  pbg_pct: number
+  per_line_overrides: Record<string, {
+    margin_pct?: number
+    discount_pct?: number
+    quantity?: number
+    unit_price?: number
+  }>
+}
+
+export interface Quote {
+  line_items: LineItem[]
+  material_subtotal?: number
+  material_quoted_subtotal?: number
+  service_fees: number
+  matched_services?: MatchedService[]
+  total_drums?: number
+  base_total: number
+  freight_cost?: number
+  finance_cost?: number
+  finance_breakdown?: {
+    credit_days_cost: number
+    emd_lockup_cost: number
+    pbg_bg_commission: number
+  }
+  margin_pct?: number
+  margin_amount: number
+  final_total_price: number
+  gst_rate_pct?: number
+  gst_amount?: number
+  grand_total_incl_gst?: number
+  metal_index_basis?: {
+    copper_inr_per_kg: number
+    aluminium_inr_per_kg: number
+  }
+  commercial_params?: CommercialParams
+}
+
+export interface PqrCheck {
+  criterion: string
+  required: string
+  company_status: string
+  status: 'PASS' | 'WARN' | 'FAIL' | string
+  detail: string
+}
+
+export interface CertificateRecord {
+  cert_id: string
+  cert_type: string
+  standard_code: string
+  title: string
+  issuing_body: string
+  certificate_no: string
+  valid_from?: string
+  valid_until: string
+  max_voltage_kv: number
+  file_path?: string
+  status?: string
+  computed_status?: 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | string
+  days_remaining?: number | null
+}
+
+export interface PqrReport {
+  decision: 'GO' | 'CONDITIONAL_GO' | 'NO_GO' | string
+  score: number
+  recommendation: string
+  company_name: string
+  max_voltage_required_kv: number
+  checks: PqrCheck[]
+  matched_certificates: CertificateRecord[]
+}
+
+export interface CompanyProfile {
+  id: number
+  company_name: string
+  max_voltage_kv: number
+  annual_turnover_cr: number
+  years_experience: number
+  past_supply_km: number
+  rdso_approved: boolean
+  iso_certified: boolean
+  plant_location: string
+  default_margin_pct: number
+  updated_at?: string
+}
+
+export interface CatalogSku {
+  sku_id: string
+  description: string
+  unit_price: number
+  product_family: string
+  voltage_kv: number
+  conductor_material: string
+  cores: number
+  cross_section_sqmm: number
+  insulation: string
+  armour_type: string
+  standard_code: string
+}
+
+export interface TenderInboxItem {
+  tender_id: string
+  ref_no: string
+  title: string
+  authority: string
+  portal: string
+  url: string
+  local_file_path: string
+  deadline: string
+  relevance_score: number
+  pqr_summary: string
+  corrigendum_note: string
+  source_type?: string
+}
+
+export interface JobHistoryItem {
+  job_id: string
+  status: JobStatus
+  mode: string
+  title: string
+  authority: string
+  progress_pct: number
+  pqr_decision?: string | null
+  final_total_price?: number
+  created_by?: string
+  created_at: string
+}
+
+export interface JobStatusResponse {
+  job_id: string
+  status: JobStatus
+  progress_pct: number
+  current_node: string | null
+  selected_sku: SkuMatch[] | null
+  final_quote: Quote | null
+  pqr_report?: PqrReport | null
+  draft_response: string | null
+  error: string | null
+  created_at: string
+  completed_at: string | null
+}
+
+export interface DiscoverRequest {
+  mode: AcquisitionMode
+  url?: string
+  file_id?: string
+  portals?: string[]
+  tender_id?: string
+}
+
+export interface TenderCandidate {
+  tender_id?: string | null
+  ref_no?: string | null
+  title: string
+  authority?: string | null
+  url: string
+  local_file_path?: string | null
+  deadline?: string | null
+  portal: string | null
+  score: number
+  is_best: boolean
+  description: string | null
+  corrigendum_note?: string | null
+}
+
+export interface DiscoverResponse {
+  rfp_data: Record<string, unknown>
+  candidates: TenderCandidate[]
+  pqr_report?: PqrReport | null
+  error?: string
+}
+
+export interface CreateJobRequest {
+  rfp_data: Record<string, unknown>
+  mode: AcquisitionMode
+  technical_feedback?: string
+}
+
+export interface ResumeRequest {
+  technical_feedback: string
+  sku_overrides?: Record<string, string>
+  force_approve?: boolean
+}
+
+export interface SchedulerRun {
+  run_id: string
+  trigger_type: string
+  portals: string[]
+  tenders_found: number
+  corrigenda_detected: number
+  status: string
+  error?: string
+  started_at: string
+  finished_at?: string
+}
+
+export interface SchedulerStatus {
+  enabled: boolean
+  interval_minutes: number
+  portals: string[]
+  is_running_cycle: boolean
+  last_run_at: string | null
+  next_run_at: string | null
+  imap_configured: boolean
+  recent_runs: SchedulerRun[]
+}
+
+export interface AuditLogEntry {
+  log_id: string
+  timestamp: string
+  user_email: string
+  user_role: string
+  action: string
+  resource_type: string
+  resource_id: string
+  details: Record<string, unknown>
+}
+
+export interface SystemStatus {
+  db_backend: string
+  event_bus: string
+  scheduler: {
+    enabled: boolean
+    interval_minutes: number
+    last_run_at: string | null
+    next_run_at: string | null
+    imap_configured: boolean
+  }
+  counts: {
+    skus: number
+    tenders: number
+    jobs: number
+    certificates: number
+    expiring_certificates: number
+  }
+  current_user: AuthUser
+}

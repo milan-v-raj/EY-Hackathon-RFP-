@@ -1,95 +1,149 @@
-# src/sales_agent.py
+# src/sales_agent.py — Headless URL Harvester & Demo Fixture Loader (Zero Selenium Popups)
+import hashlib
 import json
+import logging
 import time
-import os
-from selenium import webdriver
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.chrome.options import Options
-from webdriver_manager.chrome import ChromeDriverManager
-from selenium.webdriver.common.by import By
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+import requests
+import urllib3
+from bs4 import BeautifulSoup
+
+from src.config import DOWNLOADS_PATH, ROOT
+from src.portals.base import ANTI_BOT_OR_LOGIN_MARKERS
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+logger = logging.getLogger(__name__)
+
 
 class SalesAgent:
-    def __init__(self, mock_data_path="data/mock_rfp.json"):
-        self.mock_data_path = mock_data_path
+    """
+    Handles Simulation Fixture loading and Live URL Tender Harvesting
+    without spawning visible Selenium browser windows.
+    - If URL points to a PDF / Excel / DOCX / ZIP -> downloads & parses via LocalPDFSalesAgent.
+    - If URL is an HTML tender page -> detects linked NIT attachments first, or extracts
+      structured HTML tables + clean page content (stopping cleanly if CAPTCHA-gated).
+    """
 
-    def _get_browser(self):
-        """Helper to open a visible browser."""
-        chrome_options = Options()
-        chrome_options.add_argument("--start-maximized")
-        return webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=chrome_options)
+    def __init__(self, mock_data_path: str | None = None):
+        self.mock_data_path = mock_data_path or str(ROOT / "data" / "mock_rfp.json")
 
-    # --- (Visual Simulation) ---
-    def run_visual_simulation(self):
-        print(f"   🎬 Sales Agent: Starting Visual Simulation...")
-        
-        target_url = "https://etenders.gov.in/eprocure/app"
-        
-        driver = self._get_browser()
+    def load_mock_data(self) -> dict:
+        p = Path(self.mock_data_path)
+        if not p.exists():
+            return {"error": "Mock data file not found!"}
+        data = json.loads(p.read_text(encoding="utf-8"))
+        # Enrich demo fixture with structured BOQ items so technical/pricing inspect exact rows
+        data.setdefault(
+            "boq_items",
+            [
+                {
+                    "line_no": "1",
+                    "description": "1100V Grade, Single Core, 4.0 sq.mm Multistrand Flexible Copper Conductor Cable, FR PVC Insulated (IS 694)",
+                    "quantity": 15000,
+                    "unit": "m",
+                    "citation": "Section II, Item 1",
+                },
+                {
+                    "line_no": "2",
+                    "description": "1100V Grade, 4 Core, 16 sq.mm Plain Annealed Copper Round Flexible Industrial Cable, PVC Insulated & PVC Sheathed (IS 694)",
+                    "quantity": 5000,
+                    "unit": "m",
+                    "citation": "Section II, Item 2",
+                },
+            ],
+        )
+        return data
+
+    def run_real_scrape(self, target_url: str) -> dict:
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+        }
         try:
-            driver.get(target_url)
-            time.sleep(3) 
-            
-            
-            driver.execute_script("window.scrollTo(0, 500);")
-            time.sleep(1)
-            print("   ✅ Simulation: Connection established. 'Scraping' data...")
-            driver.quit()
-            
-            # Return safe Mock Data
-            return self.load_mock_data()
+            resp = requests.get(target_url, headers=headers, timeout=25, verify=False)
+            resp.raise_for_status()
         except Exception as e:
-            if driver: driver.quit()
-            print(f"   ❌ Simulation Error: {e}")
-            return self.load_mock_data()
+            return {"error": f"Could not reach URL ({target_url}): {e}"}
 
-    # --- FEATURE: REAL SCRAPE (Custom URL) ---
-    def run_real_scrape(self, url):
-        print(f"   🕷️ Sales Agent: Real Scrape on {url}...")
-        driver = self._get_browser()
-        try:
-            driver.get(url)
-            time.sleep(4) # Wait for JS
-            
-            page_title = driver.title
-            # Grab body text (limit to 3000 chars for LLM safety)
-            body_text = driver.find_element(By.TAG_NAME, "body").text[:3000]
-            
-            print(f"   ✅ Real Scrape Successful: {page_title[:30]}...")
-            driver.quit()
-            
-            return {
-                "rfp_id": "REAL_WEB_" + str(int(time.time())),
-                "title": page_title,
-                "authority": "Custom Web Source",
-                "deadline": "See Text Details",
-                "source_url": url,
-                "raw_text": body_text
-            }
-        except Exception as e:
-            if driver: driver.quit()
-            return {"error": f"Scrape failed: {str(e)}", "raw_text": ""}
+        ctype = (resp.headers.get("content-type") or "").lower()
+        clean_path = urlparse(target_url).path.lower()
 
-    # --- FEATURE 3: PDF EXTRACTION ---
-    def run_pdf_extraction(self, file_path):
-        print(f"   📂 Sales Agent: Processing PDF {file_path}...")
-        try:
-            # Import here to avoid dependency errors if user lacks libraries
+        # 1. Direct binary tender document (.pdf, .xlsx, .docx, .zip)
+        if (
+            "pdf" in ctype
+            or resp.content[:5] == b"%PDF-"
+            or clean_path.endswith((".pdf", ".xlsx", ".docx", ".zip"))
+        ):
+            ext = Path(clean_path).suffix or ".pdf"
+            digest = hashlib.sha256(resp.content).hexdigest()[:16]
+            dest = Path(DOWNLOADS_PATH) / f"url_{digest}{ext}"
+            dest.write_bytes(resp.content)
             from src.pdf_sales_agent import LocalPDFSalesAgent
-            
-            if not os.path.exists(file_path):
-                return {"error": "PDF file not found."}
-                
-            agent = LocalPDFSalesAgent(file_path)
-            return agent.extract_rfp_data()
-        except Exception as e:
-            return {"error": f"PDF Extraction failed: {str(e)}"}
 
-    def load_mock_data(self):
-        """Helper to load the fake JSON."""
-        try:
-            if not os.path.exists(self.mock_data_path):
-                return {"title": "Error: mock_rfp.json missing", "raw_text": "Supply of 4.0 sq.mm Cable"}
-            with open(self.mock_data_path, 'r') as f:
-                return json.load(f)
-        except:
-            return {}
+            data = LocalPDFSalesAgent(str(dest)).extract_rfp_data()
+            data["source_url"] = target_url
+            return data
+
+        # 2. HTML tender page — check compliance boundary first
+        html_text = resp.text
+        if any(m in html_text[:15000].lower() for m in ANTI_BOT_OR_LOGIN_MARKERS):
+            return {
+                "error": (
+                    "Target portal page requires interactive human verification or vendor DSC login. "
+                    "Please download the tender PDF/ZIP packet in your browser and use 'Upload Tender Packet'."
+                )
+            }
+
+        soup = BeautifulSoup(html_text, "html.parser")
+
+        # Check if page links directly to an NIT PDF/ZIP/XLSX attachment
+        for a in soup.find_all("a", href=True):
+            href = a["href"].strip()
+            if href.lower().split("?")[0].endswith((".pdf", ".zip", ".xlsx")):
+                att_url = urljoin(target_url, href)
+                try:
+                    att_resp = requests.get(att_url, headers=headers, timeout=20, verify=False)
+                    if att_resp.ok and len(att_resp.content) > 4096 and b"<html" not in att_resp.content[:200].lower():
+                        ext = Path(urlparse(att_url).path).suffix or ".pdf"
+                        digest = hashlib.sha256(att_resp.content).hexdigest()[:16]
+                        dest = Path(DOWNLOADS_PATH) / f"url_att_{digest}{ext}"
+                        dest.write_bytes(att_resp.content)
+                        from src.pdf_sales_agent import LocalPDFSalesAgent
+
+                        data = LocalPDFSalesAgent(str(dest)).extract_rfp_data()
+                        data["source_url"] = target_url
+                        return data
+                except Exception:
+                    continue
+
+        # Otherwise extract structured HTML tables + clean text
+        for tag in soup(["script", "style", "noscript", "nav", "footer"]):
+            tag.decompose()
+
+        title = (soup.title.string.strip() if soup.title and soup.title.string else "") or "Web Scraped Tender"
+        table_blocks = []
+        for t_i, tbl in enumerate(soup.find_all("table")[:10], start=1):
+            rows = []
+            for tr in tbl.find_all("tr")[:60]:
+                cells = [td.get_text(" ", strip=True) for td in tr.find_all(["th", "td"])]
+                if any(cells):
+                    rows.append("| " + " | ".join(cells) + " |")
+            if len(rows) >= 2:
+                table_blocks.append(f"[HTML Table {t_i}]\n" + "\n".join(rows))
+
+        body_text = soup.get_text("\n", strip=True)[:14000]
+        combined_raw = "\n\n".join(table_blocks + [body_text])[:18000]
+
+        return {
+            "rfp_id": f"WEB_{int(time.time())}",
+            "title": title[:160],
+            "authority": urlparse(target_url).netloc,
+            "deadline": (datetime.now() + timedelta(days=21)).strftime("%Y-%m-%d"),
+            "source_url": target_url,
+            "raw_text": combined_raw,
+        }

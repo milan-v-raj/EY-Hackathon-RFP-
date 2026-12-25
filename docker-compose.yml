@@ -1,0 +1,89 @@
+# docker-compose.yml — Production Multi-Worker Stack: Postgres 16 (pgvector) + Redis + FastAPI + Worker + Nginx
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rfp_postgres
+    environment:
+      POSTGRES_USER: rfp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rfp_prod_pass}
+      POSTGRES_DB: rfp_db
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./src/pg_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rfp -d rfp_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    container_name: rfp_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: rfp_api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rfp:${POSTGRES_PASSWORD:-rfp_prod_pass}@postgres:5432/rfp_db
+      REDIS_URL: redis://redis:6379/0
+      USE_EXTERNAL_WORKER: "true"
+      AUTH_REQUIRED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_data:/app/data
+    ports:
+      - "9571:9571"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: rfp_worker
+    command: ["python", "-m", "backend.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rfp:${POSTGRES_PASSWORD:-rfp_prod_pass}@postgres:5432/rfp_db
+      REDIS_URL: redis://redis:6379/0
+      USE_EXTERNAL_WORKER: "true"
+      SCHEDULER_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_data:/app/data
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: rfp_web
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  pg_data:
+  redis_data:
+  app_data:
