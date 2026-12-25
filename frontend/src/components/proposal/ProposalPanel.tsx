@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { useAuthStore } from '../../store/authStore'
 import { useJobStore } from '../../store/jobStore'
+import { BidDeskToolsSection } from './BidDeskToolsSection'
 
 function fmt(n: number | null | undefined) {
   return (n ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -337,6 +338,8 @@ export function ProposalPanel() {
           </div>
         </div>
       )}
+
+      <BidDeskToolsSection jobId={jobId} copperRate={cuRate} aluminiumRate={alRate} />
 
       <textarea
         readOnly

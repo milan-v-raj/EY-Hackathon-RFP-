@@ -371,6 +371,88 @@ export interface AuditLogEntry {
   details: Record<string, unknown>
 }
 
+export interface PreBidQuery {
+  query_no: number
+  clause_ref: string
+  category: string
+  tender_issue: string
+  bidder_query: string
+  requested_clarification: string
+  priority: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | string
+}
+
+export interface MtoEstimateResponse {
+  parsed_design: {
+    voltage_kv: number
+    cores: number
+    cross_section_sqmm: number
+    conductor_material: string
+    insulation: string
+    armour_type: string
+    insulation_thickness_mm: number
+    approx_overall_diameter_mm: number
+    special_features: string[]
+  }
+  bom_weights_kg_per_km: {
+    conductor_metal: number
+    insulation_compound: number
+    metallic_screen: number
+    armour: number
+    inner_and_outer_sheath: number
+    total_cable_weight_kg_km: number
+  }
+  cost_breakdown_inr_per_m: {
+    conductor_metal: number
+    insulation_compound: number
+    metallic_screen: number
+    armour: number
+    sheath_and_bedding: number
+    special_features_adder: number
+    manufacturing_conversion: number
+    ex_works_unit_cost: number
+    quoted_unit_price: number
+  }
+  order_summary: {
+    length_m: number
+    margin_pct: number
+    drum_length_m: number
+    estimated_drums: number
+    total_weight_mt: number
+    total_ex_works_inr: number
+    total_quoted_ex_gst_inr: number
+    total_quoted_incl_gst_inr: number
+  }
+}
+
+export interface ReverseAuctionResponse {
+  current_bid_ex_gst: number
+  current_bid_incl_gst: number
+  hard_cost_ex_gst: number
+  hard_cost_incl_gst: number
+  min_margin_pct: number
+  walk_away_floor_ex_gst: number
+  walk_away_floor_incl_gst: number
+  ra_headroom_incl_gst: number
+  ra_headroom_pct: number
+  l1_analysis: {
+    competitor_l1_incl_gst: number
+    proposed_bid_incl_gst: number
+    proposed_bid_ex_gst: number
+    net_profit_inr: number
+    net_margin_pct: number
+    verdict: 'SAFE_TO_BID' | 'THIN_MARGIN_WARN' | 'WALK_AWAY_LOSS' | string
+    recommendation: string
+  } | null
+  decrement_ladder: Array<{
+    round: number
+    bid_incl_gst: number
+    bid_ex_gst: number
+    net_margin_pct: number
+    net_profit_inr: number
+    status: string
+  }>
+}
+
 export interface SystemStatus {
   db_backend: string
   event_bus: string

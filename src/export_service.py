@@ -335,9 +335,13 @@ def generate_submission_zip(job: dict[str, Any]) -> Path:
     rfp = job.get("rfp_data") or {}
     pqr = job.get("pqr_report") or {}
 
+    from src.bidding_tools import export_prebid_queries_xlsx, generate_prebid_queries
+
     xlsx_path = generate_excel_bid_package(job)
     docx_path = generate_word_proposal(job)
     pqr_pdf = _render_pqr_pdf(job_id, rfp, pqr)
+    prebid_queries = generate_prebid_queries(rfp, job.get("selected_sku") or [], pqr)
+    prebid_xlsx = export_prebid_queries_xlsx(job_id, rfp, prebid_queries)
 
     zip_path = Path(EXPORTS_PATH) / f"Complete_Bid_Submission_{job_id[:8]}.zip"
     temp_cert_pdfs: list[Path] = []
@@ -357,6 +361,8 @@ def generate_submission_zip(job: dict[str, Any]) -> Path:
                 _render_certificate_dossier_pdf(cert, tmp_pdf)
                 temp_cert_pdfs.append(tmp_pdf)
                 zf.write(tmp_pdf, arcname=f"04_Certificates/{idx:02d}_{cert['cert_id']}_{safe_std}_Dossier.pdf")
+
+        zf.write(prebid_xlsx, arcname=f"05_{prebid_xlsx.name}")
 
     for tp in temp_cert_pdfs:
         tp.unlink(missing_ok=True)

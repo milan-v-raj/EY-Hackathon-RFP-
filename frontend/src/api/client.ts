@@ -12,17 +12,21 @@ import type {
   GoldenBenchmarkResponse,
   JobHistoryItem,
   JobStatusResponse,
+  MtoEstimateResponse,
   PqrReport,
+  PreBidQuery,
   Quote,
   RejectedTenderItem,
   ResumeRequest,
+  ReverseAuctionResponse,
   SchedulerStatus,
   SkuMatch,
   SystemStatus,
   TenderInboxItem,
 } from './types'
 
-const BASE = '/api'
+const RAW_ORIGIN = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim()
+const BASE = RAW_ORIGIN ? `${RAW_ORIGIN.replace(/\/$/, '')}/api` : '/api'
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = useAuthStore.getState().token
@@ -189,4 +193,49 @@ export const api = {
   exportXlsxUrl: (jobId: string) => `${BASE}/jobs/${jobId}/export/xlsx${tokenQuery()}`,
   exportDocxUrl: (jobId: string) => `${BASE}/jobs/${jobId}/export/docx${tokenQuery()}`,
   exportSubmissionZipUrl: (jobId: string) => `${BASE}/jobs/${jobId}/export/submission-zip${tokenQuery()}`,
+  exportPreBidQueriesUrl: (jobId: string) => `${BASE}/jobs/${jobId}/export/prebid-queries${tokenQuery()}`,
+
+  // Enterprise v3.5 Bid-Desk Tools (Pre-Bid Queries, MTO Coster, RA Floor, BOQ Template Filler)
+  getPreBidQueries: (jobId: string) =>
+    get<{ job_id: string; count: number; items: PreBidQuery[] }>(`/jobs/${jobId}/prebid-queries`),
+  estimateMtoCable: (body: {
+    description: string
+    copper_inr_per_kg?: number
+    aluminium_inr_per_kg?: number
+    length_m?: number
+    margin_pct?: number
+  }) => post<MtoEstimateResponse>('/mto/estimate', body),
+  simulateReverseAuction: (
+    jobId: string,
+    body: {
+      min_margin_pct?: number
+      competitor_l1_incl_gst?: number | null
+      decrement_pct?: number
+      rounds?: number
+    },
+  ) => post<ReverseAuctionResponse>(`/jobs/${jobId}/ra-simulate`, body),
+  fillBoqTemplate: async (jobId: string, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await fetch(`${BASE}/jobs/${jobId}/fill-boq-template`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: fd,
+    })
+    if (res.status === 401) {
+      useAuthStore.getState().logout()
+    }
+    if (!res.ok) {
+      const txt = await res.text()
+      throw new Error(txt || `HTTP ${res.status}`)
+    }
+    const blob = await res.blob()
+    return {
+      blob,
+      filename: `Filled_${file.name}`,
+      rowsFilled: Number(res.headers.get('X-BOQ-Rows-Filled') ?? 0),
+      unmatchedRows: Number(res.headers.get('X-BOQ-Unmatched-Rows') ?? 0),
+      formulasPreserved: Number(res.headers.get('X-BOQ-Formulas-Preserved') ?? 0),
+    }
+  },
 }

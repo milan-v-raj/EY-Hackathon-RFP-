@@ -49,7 +49,7 @@ export default function App() {
               fontSize: 10.5, fontWeight: 700, background: '#312e81', color: '#c7d2fe',
               border: '1px solid #4f46e5', borderRadius: 999, padding: '2px 9px',
             }}>
-              Enterprise v3.0
+              Enterprise v3.5
             </span>
           </div>
 

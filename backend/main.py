@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.routers.auth import router as auth_router
+from backend.routers.bidding_tools import router as bidding_tools_router
 from backend.routers.company import router as company_router
 from backend.routers.jobs import router as jobs_router
 from backend.routers.scheduler import router as scheduler_router
@@ -49,20 +50,25 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Autonomous Cable Tender & Bid Engineering Platform",
-    version="3.0.0",
-    description="Enterprise RFP Automation — Scheduler, Email Alerts, PQR Vault, Parametric Matching, Commercial Workbench & RBAC",
+    version="3.5.0",
+    description="Enterprise RFP Automation — Scheduler, Email Alerts, PQR Vault, Parametric Matching, Verification, MTO/RA Tools & RBAC",
     lifespan=lifespan,
 )
 
+_extra_origin = os.environ.get("FRONTEND_URL", "").strip()
+_cors_origins = [
+    "http://localhost:9572",
+    "http://127.0.0.1:9572",
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://localhost:8080",
+]
+if _extra_origin:
+    _cors_origins.append(_extra_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:9572",
-        "http://127.0.0.1:9572",
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://localhost:8080",
-    ],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -72,6 +78,7 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(company_router, prefix="/api")
 app.include_router(scheduler_router, prefix="/api")
 app.include_router(verification_router, prefix="/api")
+app.include_router(bidding_tools_router, prefix="/api")
 app.include_router(jobs_router, prefix="/api")
 
 
@@ -79,7 +86,7 @@ app.include_router(jobs_router, prefix="/api")
 def health():
     return {
         "status": "ok",
-        "version": "3.0.0",
+        "version": "3.5.0",
         "db_backend": get_db_backend_name(),
         "event_bus": event_bus.backend_name,
     }
