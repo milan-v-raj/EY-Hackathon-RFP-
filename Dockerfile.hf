@@ -1,11 +1,11 @@
-# Dockerfile.hf — Free-Tier Deployment on Hugging Face Spaces (16 GB RAM, 2 vCPU, Port 7860)
+# Dockerfile.hf — Alias of root Dockerfile for Hugging Face Spaces (Free 16 GB RAM, Port 7860)
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HF_HUB_DISABLE_XET=1 \
     TRANSFORMERS_NO_TORCHVISION=1 \
-    HF_HOME=/tmp/hf_cache \
+    HF_HOME=/app/.cache/huggingface \
     PORT=7860
 
 WORKDIR /app
@@ -16,17 +16,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r /app/requirements.txt
 
 COPY setup_sql.py ingest.py /app/
 COPY src /app/src
 COPY backend /app/backend
 COPY data/mock_rfp.json /app/data/mock_rfp.json
+COPY data/pdfs /app/data/pdfs
 
-RUN mkdir -p /app/data/downloads /app/data/exports /app/data/certificates /app/data/pdfs \
-             /app/data/vectordb_catalogue /app/data/vectordb_tenders /tmp/hf_cache \
-    && chmod -R 777 /app/data /tmp/hf_cache \
-    && python setup_sql.py
+RUN mkdir -p /app/data/downloads /app/data/exports /app/data/certificates \
+             /app/data/vectordb_catalogue /app/data/vectordb_tenders /app/.cache/huggingface \
+    && python setup_sql.py \
+    && python ingest.py \
+    && chmod -R 777 /app/data /app/.cache /app/pricing_data.db
 
 EXPOSE 7860
 

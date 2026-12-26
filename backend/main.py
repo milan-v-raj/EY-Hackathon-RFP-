@@ -69,6 +69,7 @@ if _extra_origin:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -80,6 +81,18 @@ app.include_router(scheduler_router, prefix="/api")
 app.include_router(verification_router, prefix="/api")
 app.include_router(bidding_tools_router, prefix="/api")
 app.include_router(jobs_router, prefix="/api")
+
+
+@app.get("/")
+def root_status():
+    """Root health endpoint for Hugging Face Spaces & load balancers."""
+    return {
+        "service": "Autonomous Cable Tender & Bid Engineering Platform API",
+        "status": "ok",
+        "version": "3.5.0",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
 
 
 @app.get("/api/health")

@@ -1,4 +1,13 @@
-# Autonomous Cable Tender & Bid Engineering Platform (Enterprise v3.0)
+---
+title: Cable Tender & Bid Engineering API
+emoji: ⚡
+colorFrom: indigo
+colorTo: blue
+sdk: docker
+app_port: 7860
+---
+
+# Autonomous Cable Tender & Bid Engineering Platform (Enterprise v3.5)
 
 Production-grade B2B / Government Electrical Cable RFP Automation System combining a **Standing Background Portal Scheduler & Official Vendor Email-Alert Ingestion**, **Automated PQR Go/No-Go Engine & Compliance Certificate Vault**, **Layout-Aware Multi-Format Document Parsing (`.pdf`, `.xlsx`, `.docx`, `.zip`)**, **Parametric PIM Hard-Constraint & Hybrid RAG SKU Matching**, **Interactive Commercial Pricing Workbench**, **JWT RBAC Governance & Immutable Audit Trail**, and **Multi-Worker PostgreSQL (`pgvector`) + Redis + Docker Compose Deployment**.
 
