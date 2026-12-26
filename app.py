@@ -85,6 +85,5 @@ app = gr.mount_gradio_app(fastapi_app, demo, path="/")
 
 
 if __name__ == "__main__":
-    # ZeroGPU reserves PORT=7861 for its internal proxy; HF Gradio Spaces routes traffic to GRADIO_SERVER_PORT (7860)
-    port = int(os.environ.get("GRADIO_SERVER_PORT", "7860"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    # Hugging Face Gradio Spaces always proxies external traffic to port 7860 (ZeroGPU reserves 7861 internally)
+    uvicorn.run(app, host="0.0.0.0", port=7860)
