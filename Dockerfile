@@ -24,10 +24,11 @@ COPY setup_sql.py ingest.py /app/
 COPY src /app/src
 COPY backend /app/backend
 COPY data/mock_rfp.json /app/data/mock_rfp.json
-COPY data/pdfs /app/data/pdfs
 
-RUN mkdir -p /app/data/downloads /app/data/exports /app/data/certificates \
+RUN mkdir -p /app/data/pdfs /app/data/downloads /app/data/exports /app/data/certificates \
              /app/data/vectordb_catalogue /app/data/vectordb_tenders /app/.cache/huggingface \
+    && (curl -fsSL "https://raw.githubusercontent.com/milan-v-raj/EY-Hackathon-RFP-/main/data/pdfs/Standard_Catalogue_Cables.pdf" -o /app/data/pdfs/Standard_Catalogue_Cables.pdf || true) \
+    && (curl -fsSL "https://raw.githubusercontent.com/milan-v-raj/EY-Hackathon-RFP-/main/data/pdfs/Wires-Wiring-Catalogue.pdf" -o /app/data/pdfs/Wires-Wiring-Catalogue.pdf || true) \
     && python setup_sql.py \
     && python ingest.py \
     && chmod -R 777 /app/data /app/.cache /app/pricing_data.db

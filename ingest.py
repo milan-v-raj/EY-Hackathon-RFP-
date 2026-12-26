@@ -50,7 +50,21 @@ for filename in CATALOGUE_FILES:
             )
 
 if not documents:
-    print("ERROR: No catalogue PDFs found in data/pdfs/")
+    print("  No catalogue PDFs found in data/pdfs/ — indexing 88 parametric SKUs from SQL master...")
+    from src.db import list_all_skus
+    for sku in list_all_skus():
+        text = (
+            f"SKU: {sku['sku_id']} | Family: {sku.get('product_family', '')} | "
+            f"Description: {sku['description']} | Voltage: {sku.get('voltage_kv', '')} kV | "
+            f"Cores: {sku.get('cores', '')} | Area: {sku.get('cross_section_sqmm', '')} sq.mm | "
+            f"Conductor: {sku.get('conductor_material', '')} | Insulation: {sku.get('insulation', '')} | "
+            f"Armour: {sku.get('armour_type', '')} | Standard: {sku.get('standard_code', '')} | "
+            f"Base Rate: INR {sku.get('unit_price', 0)}/m"
+        )
+        documents.append(Document(page_content=text, metadata={"source": "parametric_pim_master", "sku_id": sku["sku_id"]}))
+
+if not documents:
+    print("ERROR: No catalogue documents or SKUs available to index.")
     sys.exit(1)
 
 splitter = RecursiveCharacterTextSplitter(
