@@ -3,8 +3,9 @@ title: Cable Tender & Bid Engineering API
 emoji: ⚡
 colorFrom: indigo
 colorTo: blue
-sdk: docker
-app_port: 7860
+sdk: gradio
+sdk_version: 5.25.2
+app_file: app.py
 ---
 
 # Autonomous Cable Tender & Bid Engineering Platform (Enterprise v3.5)
