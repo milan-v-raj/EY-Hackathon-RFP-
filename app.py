@@ -35,11 +35,19 @@ _bootstrap_runtime()
 import gradio as gr
 import uvicorn
 
+try:
+    import spaces  # Pre-installed on Hugging Face ZeroGPU Spaces
+    _gpu_decorator = spaces.GPU(duration=30)
+except ImportError:
+    def _gpu_decorator(fn):  # type: ignore[misc]
+        return fn
+
 from backend.main import app as fastapi_app
 from src.db import get_db_backend_name, list_all_skus, list_tender_feed
 from src.golden_benchmark import run_golden_benchmark
 
 
+@_gpu_decorator
 def _run_benchmark_markdown() -> str:
     res = run_golden_benchmark()
     s = res["summary"]
